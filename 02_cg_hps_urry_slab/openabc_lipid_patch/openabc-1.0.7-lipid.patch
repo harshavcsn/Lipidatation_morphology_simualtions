@@ -1,0 +1,270 @@
+diff -ruN -x __pycache__ pa/openabc/forcefields/cg_model.py pb/openabc/forcefields/cg_model.py
+--- a/openabc/forcefields/cg_model.py	2026-12-21 15:55:41.460423172 -0500
++++ b/openabc/forcefields/cg_model.py	2026-12-21 15:55:41.466938420 -0500
+@@ -128,6 +128,7 @@
+             box_vec_b = np.array([0, box_b, 0])*unit.nanometer
+             box_vec_c = np.array([0, 0, box_c])*unit.nanometer
+             self.system.setDefaultPeriodicBoxVectors(box_vec_a, box_vec_b, box_vec_c)
++            # print(f'Use PBC with box size: {box_a} x {box_b} x {box_c} nm.')
+         mass = self.atoms['mass'].tolist()
+         for each in mass:
+             self.system.addParticle(each)
+@@ -282,7 +283,7 @@
+         positions = positions - center_of_mass + box_center
+         self.simulation.context.setPositions(positions*unit.nanometer)
+     
+-    def add_reporters(self, report_interval, output_dcd='output.dcd', report_dcd=True, report_state_data=True):
++    def add_reporters(self, report_interval, output_dcd='output.xtc', report_dcd=True, report_state_data=True):
+         """
+         Add reporters for OpenMM simulation. 
+         
+@@ -301,11 +302,12 @@
+             Whether to output simulation state and data. 
+         
+         """
++        print("Box vectors:", self.system.getDefaultPeriodicBoxVectors())
+         if report_dcd:
+-            dcd_reporter = app.DCDReporter(output_dcd, report_interval, enforcePeriodicBox=self.use_pbc)
++            dcd_reporter = app.XTCReporter(output_dcd, report_interval, enforcePeriodicBox=self.use_pbc)
+             self.simulation.reporters.append(dcd_reporter)
+         if report_state_data:
+-            state_data_reporter = app.StateDataReporter(sys.stdout, report_interval, step=True, time=True, 
++            state_data_reporter = app.StateDataReporter('./log.txt', report_interval, step=True, time=True, 
+                                                         potentialEnergy=True, kineticEnergy=True, totalEnergy=True, 
+                                                         temperature=True, speed=True)
+             self.simulation.reporters.append(state_data_reporter)
+diff -ruN -x __pycache__ pa/openabc/forcefields/hps_model.py pb/openabc/forcefields/hps_model.py
+--- a/openabc/forcefields/hps_model.py	2026-12-21 15:55:41.460455951 -0500
++++ b/openabc/forcefields/hps_model.py	2026-12-21 15:55:41.481281107 -0500
+@@ -72,10 +72,11 @@
+             df_contact_parameters = pd.read_csv(f'{__location__}/parameters/HPS_KR_parameters.csv')
+         elif hydropathy_scale == 'Urry':
+             print('Use Urry hydropathy scale.')
++            # extended table with the lipid (LIP) and lipid-adjacent (LLL/YYY/AAA/SSS/GGG) bead types
+             df_contact_parameters = pd.read_csv(f'{__location__}/parameters/HPS_Urry_parameters.csv')
+         else:
+             sys.exit(f'Error: hydropathy scale {hydropathy_scale} cannot be recognized!')
+-        sigma_ah_map, lambda_ah_map = np.zeros((20, 20)), np.zeros((20, 20))
++        sigma_ah_map, lambda_ah_map = np.zeros((26, 26)), np.zeros((26, 26))
+         for i, row in df_contact_parameters.iterrows():
+             atom_type1 = _amino_acids.index(row['atom_type1'])
+             atom_type2 = _amino_acids.index(row['atom_type2'])
+@@ -84,6 +85,22 @@
+             lambda_ah_map[atom_type1, atom_type2] = row['lambda']
+             lambda_ah_map[atom_type2, atom_type1] = row['lambda']
+         print(f'Scale factor mu = {mu} and shift delta = {delta}.')
++        # print("NOTZERO")
++        # Count how many entries are still zero
++        sigma_zeros = np.sum(sigma_ah_map == 0)
++        lambda_zeros = np.sum(lambda_ah_map == 0)
++        
++        # Print statistics
++        print(f"Sigma map: {sigma_zeros} / {26*26} entries are still zero.")
++        print(f"Lambda map: {lambda_zeros} / {26*26} entries are still zero.")
++        
++        # Optional: show which (i, j) are zero
++        zero_entries = np.argwhere(sigma_ah_map == 0)
++        if len(zero_entries) > 0:
++            print("Zero entries in sigma_ah_map:")
++            for i, j in zero_entries:
++                print(f"  ({i}, {j}) -> {_amino_acids[i]}–{_amino_acids[j]}")
++
+         lambda_ah_map = mu*lambda_ah_map - delta
+         force = functional_terms.ashbaugh_hatch_term(atom_types, self.exclusions, self.use_pbc, epsilon, 
+                                                     sigma_ah_map, lambda_ah_map, force_group)
+@@ -108,6 +125,7 @@
+             Force group. 
+         
+         """
++        # ldby=4.3*unit.nanometer
+         print('Add Debye-Huckel electrostatic interactions.')
+         print(f'Set Debye length as {ldby.value_in_unit(unit.nanometer)} nm.')
+         print(f'Set water dielectric as {dielectric_water}.')
+diff -ruN -x __pycache__ pa/openabc/forcefields/parameters/HPS_Urry_parameters.csv pb/openabc/forcefields/parameters/HPS_Urry_parameters.csv
+--- a/openabc/forcefields/parameters/HPS_Urry_parameters.csv	2026-12-21 15:55:41.461380418 -0500
++++ b/openabc/forcefields/parameters/HPS_Urry_parameters.csv	2026-12-21 15:55:41.484435483 -0500
+@@ -209,3 +209,144 @@
+ TYR,TYR,0.646,0.897059
+ TYR,VAL,0.616,0.780883
+ VAL,VAL,0.586,0.664707
++LIP,LIP,0.618,1.0         
++LIP,LEU,0.618,0.720589
++LIP,LYS,0.627,0.5514715
++LIP,MET,0.618,0.69853
++LIP,PHE,0.627,0.7720595
++LIP,PRO,0.587,0.7397065
++LIP,SER,0.568,0.6544125
++LIP,THR,0.59,0.6544125
++LIP,TRP,0.648,0.8602945
++LIP,TYR,0.632,0.808824
++LIP,VAL,0.602,0.692648
++LIP,ALA,0.561,0.6617655
++LIP,ARG,0.637,0.6397065
++LIP,ASN,0.593,0.6544125
++LIP,ASP,0.588,0.507354
++LIP,CYS,0.583,0.6838245
++LIP,GLN,0.61,0.6397065
++LIP,GLU,0.605,0.3602945
++LIP,GLY,0.534,0.6470595
++LIP,HIS,0.613,0.742648
++LIP,ILE,0.618,0.713236
++LLL,LLL,0.618,2.0 
++LLL,LIP,0.618,2.0         
++LLL,LEU,0.618,0.720589
++LLL,LYS,0.627,0.5514715
++LLL,MET,0.618,0.69853
++LLL,PHE,0.627,0.7720595
++LLL,PRO,0.587,0.7397065
++LLL,SER,0.568,0.6544125
++LLL,THR,0.59,0.6544125
++LLL,TRP,0.648,0.8602945
++LLL,TYR,0.632,0.808824
++LLL,VAL,0.602,0.692648
++LLL,ALA,0.561,0.6617655
++LLL,ARG,0.637,0.6397065
++LLL,ASN,0.593,0.6544125
++LLL,ASP,0.588,0.507354
++LLL,CYS,0.583,0.6838245
++LLL,GLN,0.61,0.6397065
++LLL,GLU,0.605,0.3602945
++LLL,GLY,0.534,0.6470595
++LLL,HIS,0.613,0.742648
++LLL,ILE,0.618,0.713236
++YYY,YYY,0.646,2.0
++YYY,LIP,0.632,2.0
++YYY,LLL,0.632,2.0
++ALA,YYY,0.575,0.7500005
++ARG,YYY,0.651,0.7279415
++ASN,YYY,0.607,0.7426475
++ASP,YYY,0.602,0.595589
++CYS,YYY,0.597,0.7720595
++GLN,YYY,0.624,0.7279415
++GLU,YYY,0.619,0.4485295
++GLY,YYY,0.548,0.7352945
++HIS,YYY,0.627,0.830883
++ILE,YYY,0.632,0.801471
++LEU,YYY,0.632,0.808824
++LYS,YYY,0.641,0.6397065
++MET,YYY,0.632,0.786765
++PHE,YYY,0.641,0.8602945
++PRO,YYY,0.601,0.8279415
++SER,YYY,0.582,0.7426475
++THR,YYY,0.604,0.7426475
++TRP,YYY,0.662,0.9485295
++TYR,YYY,0.646,0.897059
++YYY,VAL,0.616,0.780883
++AAA,AAA,0.504,2.0
++LIP,AAA,0.561,2.0
++LLL,AAA,0.561,2.0
++YYY,AAA,0.575,2.0
++AAA,ALA,0.504,0.602942
++AAA,ARG,0.58,0.580883
++AAA,ASN,0.536,0.595589
++AAA,ASP,0.531,0.4485305
++AAA,CYS,0.526,0.625001
++AAA,GLN,0.553,0.580883
++AAA,GLU,0.548,0.301471
++AAA,GLY,0.477,0.588236
++AAA,HIS,0.556,0.6838245
++AAA,ILE,0.561,0.6544125
++AAA,LEU,0.561,0.6617655
++AAA,LYS,0.57,0.492648
++AAA,MET,0.561,0.6397065
++AAA,PHE,0.57,0.713236
++AAA,PRO,0.53,0.680883
++AAA,SER,0.511,0.595589
++AAA,THR,0.533,0.595589
++AAA,TRP,0.591,0.801471
++AAA,TYR,0.575,0.7500005
++AAA,VAL,0.545,0.6338245
++SSS,SSS,0.518,2.0
++LIP,SSS,0.568,2.0
++LLL,SSS,0.568,2.0
++YYY,SSS,0.582,2.0
++AAA,SSS,0.511,2.0
++ALA,SSS,0.511,0.595589
++ARG,SSS,0.587,0.57353
++ASN,SSS,0.543,0.588236
++ASP,SSS,0.538,0.4411775
++CYS,SSS,0.533,0.617648
++GLN,SSS,0.56,0.57353
++GLU,SSS,0.555,0.294118
++GLY,SSS,0.484,0.580883
++HIS,SSS,0.563,0.6764715
++ILE,SSS,0.568,0.6470595
++LEU,SSS,0.568,0.6544125
++LYS,SSS,0.577,0.485295
++MET,SSS,0.568,0.6323535
++PHE,SSS,0.577,0.705883
++PRO,SSS,0.537,0.67353
++SSS,SER,0.518,0.588236
++SSS,THR,0.54,0.588236
++SSS,TRP,0.598,0.794118
++SSS,TYR,0.582,0.7426475
++SSS,VAL,0.552,0.6264715
++GGG,GGG,0.45,2.0
++LIP,GGG,0.534,2.0
++LLL,GGG,0.534,2.0
++YYY,GGG,0.548,2.0
++AAA,GGG,0.477,2.0
++SSS,GGG,0.484,2.0
++ALA,GGG,0.477,0.588236
++ARG,GGG,0.553,0.566177
++ASN,GGG,0.509,0.580883
++ASP,GGG,0.504,0.4338245
++CYS,GGG,0.499,0.610295
++GLN,GGG,0.526,0.566177
++GLU,GGG,0.521,0.286765
++GGG,GLY,0.45,0.57353
++GGG,HIS,0.529,0.6691185
++GGG,ILE,0.534,0.6397065
++GGG,LEU,0.534,0.6470595
++GGG,LYS,0.543,0.477942
++GGG,MET,0.534,0.6250005
++GGG,PHE,0.543,0.69853
++GGG,PRO,0.503,0.666177
++GGG,SER,0.484,0.580883
++GGG,THR,0.506,0.580883
++GGG,TRP,0.564,0.786765
++GGG,TYR,0.548,0.7352945
++GGG,VAL,0.518,0.6191185
+diff -ruN -x __pycache__ pa/openabc/forcefields/parsers/hps_parser.py pb/openabc/forcefields/parsers/hps_parser.py
+--- a/openabc/forcefields/parsers/hps_parser.py	2026-12-21 15:55:41.461906305 -0500
++++ b/openabc/forcefields/parsers/hps_parser.py	2026-12-21 15:55:41.468621703 -0500
+@@ -8,12 +8,14 @@
+ _hps_amino_acid_mass_dict = dict(ALA=71.08, ARG=156.20, ASN=114.10, ASP=115.10, CYS=103.10, 
+                                  GLN=128.10, GLU=129.10, GLY=57.05, HIS=137.10, ILE=113.20, 
+                                  LEU=113.20, LYS=128.20, MET=131.20, PHE=147.20, PRO=97.12, 
+-                                 SER=87.08, THR=101.10, TRP=186.20, TYR=163.20, VAL=99.07)
++                                 SER=87.08, THR=101.10, TRP=186.20, TYR=163.20, VAL=99.07,
++                                 LIP=52,LLL=128.20,YYY=163.20,AAA=71.08,SSS=87.08,GGG=57.05)
+ 
+ _hps_amino_acid_charge_dict = dict(ALA=0.0, ARG=1.0, ASN=0.0, ASP=-1.0, CYS=0.0, 
+                                    GLN=0.0, GLU=-1.0, GLY=0.0, HIS=0.5, ILE=0.0,
+                                    LEU=0.0, LYS=1.0, MET=0.0, PHE=0.0, PRO=0.0,
+-                                   SER=0.0, THR=0.0, TRP=0.0, TYR=0.0, VAL=0.0)
++                                   SER=0.0, THR=0.0, TRP=0.0, TYR=0.0, VAL=0.0,
++                                   LIP=0.0,LLL=0.0,YYY=0.0,AAA=0.0,SSS=0.0,GGG=0.0)
+ 
+ class HPSParser(object):
+     """
+diff -ruN -x __pycache__ pa/openabc/lib/protein_lib.py pb/openabc/lib/protein_lib.py
+--- a/openabc/lib/protein_lib.py	2026-12-21 15:55:41.462343461 -0500
++++ b/openabc/lib/protein_lib.py	2026-12-21 15:55:41.469373762 -0500
+@@ -1,12 +1,14 @@
+ _amino_acids = ['ALA', 'ARG', 'ASN', 'ASP', 'CYS',
+                 'GLN', 'GLU', 'GLY', 'HIS', 'ILE',
+                 'LEU', 'LYS', 'MET', 'PHE', 'PRO',
+-                'SER', 'THR', 'TRP', 'TYR', 'VAL']
++                'SER', 'THR', 'TRP', 'TYR', 'VAL',
++                'LIP','LLL','YYY','AAA','SSS','GGG']
+ 
+ _amino_acid_1_letter_to_3_letters_dict = dict(A='ALA', R='ARG', N='ASN', D='ASP', C='CYS', 
+                                               Q='GLN', E='GLU', G='GLY', H='HIS', I='ILE', 
+                                               L='LEU', K='LYS', M='MET', F='PHE', P='PRO', 
+-                                              S='SER', T='THR', W='TRP', Y='TYR', V='VAL')
++                                              S='SER', T='THR', W='TRP', Y='TYR', V='VAL',
++                                              B='LIP',Z='LLL',J='YYY',O='AAA',U='SSS',X='GGG')
+ 
+ _amino_acid_3_letters_to_1_letter_dict = {v: k for k, v in _amino_acid_1_letter_to_3_letters_dict.items()}
+ 

@@ -1,0 +1,22 @@
+# Everything needed except CHARMM (optional) and CondenSimAdapter.
+#   conda env create -f environment.yml
+#   conda activate lipid-sims
+#   bash 02_cg_hps_urry_slab/openabc_lipid_patch/install.sh
+name: lipid-sims
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - gromacs            # CPU build; use your HPC GROMACS (GPU) for production runs
+  - openmm=8.3
+  - mdanalysis
+  - mdtraj
+  - numpy
+  - pandas
+  - scikit-learn
+  - matplotlib
+  - seaborn
+  - biopython
+  - pip
+  - pip:
+      - PeptideBuilder
